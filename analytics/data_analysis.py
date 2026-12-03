@@ -132,3 +132,62 @@ def get_correlation_matrix(df: pd.DataFrame) -> pd.DataFrame:
     correlation_matrix = numeric_df.corr(method="pearson")
 
     return correlation_matrix
+
+# ---------------- OUTLIER DETECTION ----------------
+
+def detect_outliers(
+    df: pd.DataFrame,
+    column: str
+) -> pd.DataFrame:
+    """
+    Detect outliers in a numerical column using the IQR method.
+    """
+
+    if column not in df.columns:
+        raise ValueError(f"Column not found: {column}")
+
+    if not pd.api.types.is_numeric_dtype(df[column]):
+        raise ValueError(f"Column must be numerical: {column}")
+
+    q1 = df[column].quantile(0.25)
+    q3 = df[column].quantile(0.75)
+
+    iqr = q3 - q1
+
+    lower_bound = q1 - (1.5 * iqr)
+    upper_bound = q3 + (1.5 * iqr)
+
+    outliers = df[
+        (df[column] < lower_bound) |
+        (df[column] > upper_bound)
+    ]
+
+    return outliers
+
+
+# ---------------- STATISTICAL SUMMARY ----------------
+
+def get_statistical_summary(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Generate statistical summaries for numerical columns.
+    """
+
+    numeric_df = df.select_dtypes(include="number")
+
+    if numeric_df.empty:
+        return pd.DataFrame()
+
+    summary = numeric_df.describe().T
+
+    summary = summary.rename(columns={
+        "count": "Count",
+        "mean": "Mean",
+        "std": "Standard Deviation",
+        "min": "Minimum",
+        "25%": "25th Percentile",
+        "50%": "Median",
+        "75%": "75th Percentile",
+        "max": "Maximum"
+    })
+
+    return summary.round(2)

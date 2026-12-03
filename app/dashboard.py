@@ -2,7 +2,8 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-from analytics.data_analysis import get_dataset_overview, get_column_information, get_numeric_columns, get_categorical_columns, get_category_counts, get_grouped_metrics, get_correlation_matrix
+from analytics.data_analysis import get_dataset_overview, get_column_information, get_numeric_columns, get_categorical_columns, get_category_counts, get_grouped_metrics, get_correlation_matrix, detect_outliers, get_statistical_summary
+from analytics.data_cleaning import get_missing_value_report,handle_missing_values, get_duplicate_report, remove_duplicates, convert_column_type, get_cleaning_summary
 # ---------------- PAGE CONFIGURATION ----------------
 
 st.set_page_config(
@@ -35,6 +36,7 @@ page = st.sidebar.radio(
         "Dashboard",
         "Upload Dataset",
         "Dataset Analysis",
+        "Data Cleaning",
         "AI Assistant",
         "Analysis History"
     ],
@@ -335,6 +337,231 @@ elif page == "Dataset Analysis":
                 "two numerical columns."
             )
 
+
+        # ---------------- OUTLIER DETECTION ----------------
+
+        st.divider()
+        st.subheader("🔍 Outlier Detection")
+
+        if numeric_columns:
+
+            selected_outlier_column = st.selectbox(
+                "Select a numerical column to detect outliers",
+                numeric_columns,
+                key="outlier_column"
+            )
+
+            outliers = detect_outliers(
+                df,
+                selected_outlier_column
+            )
+
+            col1, col2, col3 = st.columns(3)
+
+            col1.metric(
+                "Total Records",
+                f"{len(df):,}"
+            )
+
+            col2.metric(
+                "Outliers Detected",
+                f"{len(outliers):,}"
+            )
+
+            outlier_percentage = (
+                len(outliers) / len(df) * 100
+                if len(df) > 0 else 0
+            )
+
+            col3.metric(
+                "Outlier Percentage",
+                f"{outlier_percentage:.2f}%"
+            )
+
+            if not outliers.empty:
+                st.subheader("Detected Outlier Records")
+                st.dataframe(
+                    outliers,
+                    width="stretch"
+                )
+            else:
+                st.success("No outliers detected in this column.")
+
+        else:
+            st.info("No numerical columns available for outlier detection.")
+
+
+        # ---------------- STATISTICAL SUMMARY ----------------
+
+        st.divider()
+        st.subheader("📈 Statistical Summary")
+
+        statistical_summary = get_statistical_summary(df)
+
+        if not statistical_summary.empty:
+
+            st.write(
+                "A statistical overview of all numerical columns "
+                "in your dataset."
+            )
+
+            st.dataframe(
+                statistical_summary,
+                width="stretch"
+            )
+
+        else:
+            st.info("No numerical columns available for statistical analysis.")
+
+
+# ---------------- DATA CLEANING ----------------
+
+elif page == "Data Cleaning":
+
+    st.title("🧹 Data Cleaning")
+    st.write("Identify and clean issues in your uploaded dataset.")
+
+    original_df = st.session_state.dataset
+
+    if original_df is None:
+        st.warning("Please upload a dataset first.")
+
+    else:
+        if "cleaned_dataset" not in st.session_state:
+            st.session_state.cleaned_dataset = original_df.copy()
+
+        cleaned_df = st.session_state.cleaned_dataset
+
+        st.subheader("1. Missing Value Analysis")
+
+        missing_report = get_missing_value_report(cleaned_df)
+        st.dataframe(missing_report, width="stretch")
+
+        strategy = st.selectbox(
+            "Select Missing Value Strategy",
+            ["mean", "median", "mode", "drop", "constant"],
+            key="missing_strategy"
+        )
+
+        if st.button("Handle Missing Values"):
+            try:
+                st.session_state.cleaned_dataset = handle_missing_values(
+                    cleaned_df,
+                    strategy
+                )
+                st.success("Missing values handled successfully!")
+                st.rerun()
+            except ValueError as error:
+                st.error(str(error))
+
+        st.divider()
+
+        st.subheader("2. Duplicate Detection")
+
+        duplicate_report = get_duplicate_report(cleaned_df)
+
+        col1, col2 = st.columns(2)
+
+        col1.metric(
+            "Duplicate Rows",
+            duplicate_report["duplicate_rows"]
+        )
+
+        col2.metric(
+            "Duplicate Percentage",
+            f"{duplicate_report['duplicate_percentage']}%"
+        )
+
+        if st.button("Remove Duplicate Rows"):
+            st.session_state.cleaned_dataset = remove_duplicates(
+                cleaned_df
+            )
+            st.success("Duplicate rows removed!")
+            st.rerun()
+
+        st.divider()
+
+        st.subheader("3. Data Type Conversion")
+
+        selected_column = st.selectbox(
+            "Select Column",
+            cleaned_df.columns.tolist(),
+            key="conversion_column"
+        )
+
+        selected_type = st.selectbox(
+            "Select New Data Type",
+            ["integer", "float", "string", "datetime", "boolean"],
+            key="conversion_type"
+        )
+
+        if st.button("Convert Data Type"):
+            try:
+                st.session_state.cleaned_dataset = convert_column_type(
+                    cleaned_df,
+                    selected_column,
+                    selected_type
+                )
+                st.success("Data type converted successfully!")
+                st.rerun()
+            except (ValueError, TypeError) as error:
+                st.error(str(error))
+
+        st.divider()
+
+        st.subheader("4. Cleaning Summary")
+
+        summary = get_cleaning_summary(
+            original_df,
+            cleaned_df
+        )
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Original Rows",
+            summary["original_rows"]
+        )
+
+        col2.metric(
+            "Cleaned Rows",
+            summary["cleaned_rows"]
+        )
+
+        col3.metric(
+            "Rows Removed",
+            summary["rows_removed"]
+        )
+
+        col4, col5 = st.columns(2)
+
+        col4.metric(
+            "Missing Values Removed",
+            summary["missing_values_removed"]
+        )
+
+        col5.metric(
+            "Remaining Duplicates",
+            summary["cleaned_duplicates"]
+        )
+
+        st.divider()
+
+        st.subheader("5. Cleaned Dataset Preview")
+
+        st.dataframe(
+            cleaned_df.head(10),
+            width="stretch"
+        )
+
+        csv_data = cleaned_df.to_csv(index=False).encode("utf-8")
+
+        st.download_button(
+            "Download Cleaned Dataset",
+            data=csv_data,
+            file_name="cleaned_dataset.csv",
+            mime="text/csv"
+        )
 
 # ---------------- AI ASSISTANT ----------------
 
