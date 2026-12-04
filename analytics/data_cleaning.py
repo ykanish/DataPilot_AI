@@ -209,3 +209,83 @@ def get_cleaning_summary(
         "cleaned_duplicates": cleaned_duplicates
     }
 
+
+# ---------------- DATA QUALITY REPORT ----------------
+
+def get_data_quality_report(df: pd.DataFrame) -> dict:
+    """
+    Evaluate the overall quality of a dataset.
+    """
+
+    total_rows = len(df)
+    total_columns = len(df.columns)
+    total_cells = total_rows * total_columns
+
+    missing_values = int(df.isnull().sum().sum())
+    duplicate_rows = int(df.duplicated().sum())
+
+    completeness = (
+        ((total_cells - missing_values) / total_cells) * 100
+        if total_cells > 0 else 100
+    )
+
+    uniqueness = (
+        ((total_rows - duplicate_rows) / total_rows) * 100
+        if total_rows > 0 else 100
+    )
+
+    quality_score = round(
+        (completeness + uniqueness) / 2,
+        2
+    )
+
+    return {
+        "total_rows": total_rows,
+        "total_columns": total_columns,
+        "missing_values": missing_values,
+        "duplicate_rows": duplicate_rows,
+        "completeness": round(completeness, 2),
+        "uniqueness": round(uniqueness, 2),
+        "quality_score": quality_score
+    }
+
+# ---------------- COLUMN QUALITY REPORT ----------------
+
+def get_column_quality_report(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Generate a quality report for each column.
+    """
+
+    report = pd.DataFrame({
+        "Column": df.columns,
+        "Data Type": df.dtypes.astype(str).values,
+        "Missing Values": df.isnull().sum().values,
+        "Missing (%)": (
+            df.isnull().sum().values / len(df) * 100
+            if len(df) > 0 else 0
+        ),
+        "Unique Values": df.nunique().values
+    })
+
+    report["Missing (%)"] = report["Missing (%)"].round(2)
+
+    return report
+
+# ---------------- COLUMN VALIDATION ----------------
+
+def validate_column(df: pd.DataFrame, column: str) -> dict:
+    """
+    Validate a column and identify basic data quality issues.
+    """
+
+    if column not in df.columns:
+        raise ValueError(f"Column '{column}' not found in dataset.")
+
+    return {
+        "column": column,
+        "data_type": str(df[column].dtype),
+        "missing_values": int(df[column].isnull().sum()),
+        "unique_values": int(df[column].nunique()),
+        "duplicate_values": int(df[column].duplicated().sum()),
+        "is_empty": bool(df[column].isnull().all())
+    }

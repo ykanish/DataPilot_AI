@@ -1,9 +1,9 @@
-
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-from analytics.data_analysis import get_dataset_overview, get_column_information, get_numeric_columns, get_categorical_columns, get_category_counts, get_grouped_metrics, get_correlation_matrix, detect_outliers, get_statistical_summary
-from analytics.data_cleaning import get_missing_value_report,handle_missing_values, get_duplicate_report, remove_duplicates, convert_column_type, get_cleaning_summary
+from backend.api_service import upload_dataset, get_dataset_analysis, get_dataset_performers, get_dataset_profitability, get_dataset_insights,get_dataset_correlation_insights
+from analytics.data_analysis import get_dataset_overview, get_column_information, get_numeric_columns, get_categorical_columns, get_category_counts, get_grouped_metrics, get_correlation_matrix, detect_outliers, get_statistical_summary, get_business_performance_summary, get_top_bottom_performers, get_profitability_analysis, get_correlation_insights, generate_business_insights
+from analytics.data_cleaning import get_missing_value_report,handle_missing_values, get_duplicate_report, remove_duplicates, convert_column_type, get_cleaning_summary, get_data_quality_report, get_column_quality_report, validate_column
 # ---------------- PAGE CONFIGURATION ----------------
 
 st.set_page_config(
@@ -16,6 +16,12 @@ st.set_page_config(
 
 if "dataset" not in st.session_state:
     st.session_state.dataset = None
+
+if "cleaned_dataset" not in st.session_state:
+    st.session_state.cleaned_dataset = None
+
+if "dataset_id" not in st.session_state:
+    st.session_state.dataset_id = None
 
 if "navigation" not in st.session_state:
     st.session_state.navigation = "Dashboard"
@@ -37,6 +43,8 @@ page = st.sidebar.radio(
         "Upload Dataset",
         "Dataset Analysis",
         "Data Cleaning",
+        "Data Quality",
+        "Advanced Analytics",
         "AI Assistant",
         "Analysis History"
     ],
@@ -90,55 +98,81 @@ if page == "Dashboard":
         )
 
 
+
 # ---------------- UPLOAD DATASET ----------------
 
 elif page == "Upload Dataset":
 
     st.title("📂 Upload Your Dataset")
-
     st.write("Upload a CSV or Excel file to begin your analysis.")
 
     uploaded_file = st.file_uploader(
         "Choose your dataset",
-        type=["csv", "xlsx"]
+        type=["csv", "xlsx", "xls"]
     )
 
-    if uploaded_file:
+    if uploaded_file is not None:
 
-        try:
-            if uploaded_file.name.lower().endswith(".csv"):
-                df = pd.read_csv(uploaded_file)
-            else:
-                df = pd.read_excel(uploaded_file)
+        if st.button("Upload Dataset"):
 
-            st.session_state.dataset = df
+            try:
+                with st.spinner("Uploading dataset to FastAPI..."):
 
-            st.success("Dataset uploaded successfully!")
+                    # Send dataset to FastAPI
+                    result = upload_dataset(uploaded_file)
 
-            col1, col2, col3 = st.columns(3)
+                    # Store backend dataset ID
+                    st.session_state.dataset_id = result["dataset_id"]
 
-            col1.metric("Total Rows", f"{len(df):,}")
-            col2.metric("Total Columns", len(df.columns))
-            col3.metric(
-                "Missing Values",
-                int(df.isnull().sum().sum())
-            )
+                    # Keep a local copy for existing analytics pages
+                    uploaded_file.seek(0)
 
-            st.subheader("Dataset Preview")
-            st.dataframe(df.head(10), use_container_width=True)
+                    if uploaded_file.name.lower().endswith(".csv"):
+                        df = pd.read_csv(uploaded_file)
+                    else:
+                        df = pd.read_excel(uploaded_file)
 
-            st.subheader("Column Information")
+                    st.session_state.dataset = df
+                    st.session_state.cleaned_dataset = df.copy()
 
-            column_info = pd.DataFrame({
-                "Column": df.columns,
-                "Data Type": df.dtypes.astype(str).values,
-                "Missing Values": df.isnull().sum().values
-            })
+                st.success("Dataset uploaded successfully!")
 
-            st.dataframe(column_info, use_container_width=True)
+                st.subheader("Backend Response")
 
-        except Exception as error:
-            st.error(f"Unable to process file: {error}")
+                st.write("Dataset ID:", result["dataset_id"])
+
+                col1, col2, col3 = st.columns(3)
+
+                col1.metric("Total Rows", result["total_rows"])
+                col2.metric("Total Columns", result["total_columns"])
+                col3.metric(
+                    "Missing Values",
+                    int(df.isnull().sum().sum())
+                )
+
+                st.subheader("Dataset Preview")
+
+                st.dataframe(
+                    df.head(10),
+                    use_container_width=True
+                )
+
+                st.subheader("Column Information")
+
+                column_info = pd.DataFrame({
+                    "Column": df.columns,
+                    "Data Type": df.dtypes.astype(str).values,
+                    "Missing Values": df.isnull().sum().values
+                })
+
+                st.dataframe(
+                    column_info,
+                    use_container_width=True
+                )
+
+            except Exception as error:
+                st.error(f"Unable to upload dataset: {error}")
+
 
 
 
@@ -155,7 +189,18 @@ elif page == "Dataset Analysis":
 
     else:
         # Dataset Overview
-        overview = get_dataset_overview(df)
+        # Dataset Overview from FastAPI
+        try:
+            analysis_result = get_dataset_analysis(
+                st.session_state.dataset_id
+            )
+
+            overview = analysis_result["dataset_overview"]
+            performance = analysis_result["business_performance"]
+
+        except Exception as error:
+            st.error(f"Unable to fetch analysis from backend: {error}")
+            st.stop()
 
         st.subheader("Dataset Overview")
 
@@ -169,6 +214,32 @@ elif page == "Dataset Analysis":
 
         col4.metric("Duplicate Rows", overview["duplicate_rows"])
         col5.metric("Memory Usage", f"{overview['memory_usage']} MB")
+
+        # 1. Business Performance Summary
+        st.subheader("Business Performance Summary")
+
+        try:
+            analysis_result = get_dataset_analysis(
+                st.session_state.dataset_id
+            )
+
+            summary = analysis_result["business_performance"]
+
+            cols = st.columns(3)
+
+            metrics = list(summary.items())
+
+            for i, (key, value) in enumerate(metrics):
+                with cols[i % 3]:
+                    st.metric(
+                        key.replace("_", " ").title(),
+                        f"{value:,.2f}"
+                    )
+
+        except Exception as error:
+            st.error(
+                f"Unable to fetch business performance from backend: {error}"
+            )
 
         st.divider()
 
@@ -309,6 +380,43 @@ elif page == "Dataset Analysis":
                 "and one categorical column."
             )
 
+        # 3. Profitability Analysis
+
+        st.subheader("Profitability Analysis")
+
+        if all(c in df.columns for c in ["Sales", "Profit"]):
+
+            group_column = st.selectbox(
+                "Analyze Profitability By",
+                df.select_dtypes(include="object").columns.tolist(),
+                key="profitability_group"
+            )
+
+            try:
+                profitability = get_dataset_profitability(
+                    st.session_state.dataset_id,
+                    group_column=group_column
+                )
+
+                profitability_data = profitability["profitability"]
+
+                profitability_df = pd.DataFrame(profitability_data)
+
+                st.dataframe(
+                    profitability_df,
+                    width="stretch"
+                )
+
+            except Exception as error:
+                st.error(
+                    f"Unable to fetch profitability analysis from backend: {error}"
+                )
+
+        else:
+            st.info("Profitability analysis requires Sales and Profit columns.")
+
+        st.divider()
+
 
         # ---------------- CORRELATION ANALYSIS ----------------
 
@@ -427,7 +535,7 @@ elif page == "Data Cleaning":
         st.warning("Please upload a dataset first.")
 
     else:
-        if "cleaned_dataset" not in st.session_state:
+        if st.session_state.cleaned_dataset is None:
             st.session_state.cleaned_dataset = original_df.copy()
 
         cleaned_df = st.session_state.cleaned_dataset
@@ -562,6 +670,157 @@ elif page == "Data Cleaning":
             file_name="cleaned_dataset.csv",
             mime="text/csv"
         )
+
+elif page == "Data Quality":
+
+    st.title("Data Quality Assessment")
+
+    if st.session_state.dataset is None:
+        st.warning("Please upload a dataset first.")
+
+    else:
+        df = st.session_state.get(
+            "cleaned_dataset",
+            st.session_state.dataset
+        )
+
+        # Overall Quality Report
+        quality = get_data_quality_report(df)
+
+        st.subheader("Overall Quality Score")
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric("Quality Score", f"{quality['quality_score']}%")
+        col2.metric("Missing Values", quality["missing_values"])
+        col3.metric("Duplicate Rows", quality["duplicate_rows"])
+
+        # Column Quality Report
+        st.subheader("Column Quality Report")
+
+        column_report = get_column_quality_report(df)
+        st.dataframe(column_report, use_container_width=True)
+
+        # Column Validation
+        st.subheader("Column Validation")
+
+        selected_column = st.selectbox(
+            "Select a column",
+            df.columns
+        )
+
+        validation = validate_column(df, selected_column)
+
+        st.json(validation)
+
+elif page == "Advanced Analytics":
+
+    st.title("Advanced Business Analytics")
+
+    if st.session_state.dataset is None:
+        st.warning("Please upload a dataset first.")
+
+    else:
+        df = st.session_state.get(
+            "cleaned_dataset",
+            st.session_state.dataset
+        )
+
+        # 1. Business Performance Summary
+        st.subheader("Business Performance Summary")
+
+        summary = get_business_performance_summary(df)
+
+        cols = st.columns(3)
+
+        metrics = list(summary.items())
+
+        for i, (key, value) in enumerate(metrics):
+            with cols[i % 3]:
+                st.metric(
+                    key.replace("_", " ").title(),
+                    f"{value:,.2f}"
+                )
+
+        st.divider()
+
+        # 2. Top and Bottom Performers
+        st.subheader("Top & Bottom Performers")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            group_column = st.selectbox(
+                "Group By",
+                ["Category", "Sub-Category"]
+                if all(c in df.columns for c in ["Category", "Sub-Category"])
+                else df.select_dtypes(include="object").columns.tolist()
+            )
+
+        with col2:
+            metric_column = st.selectbox(
+                "Performance Metric",
+                ["Sales", "Profit", "Quantity"]
+            )
+
+        if metric_column in df.columns:
+            try:
+                performers = get_dataset_performers(
+                    st.session_state.dataset_id,
+                    group_column=group_column,
+                    metric_column=metric_column
+                )
+
+                col1, col2 = st.columns(2)
+
+                with col1:
+                    st.write("Top Performers")
+                    st.dataframe(performers["top_performers"])
+
+                with col2:
+                    st.write("Bottom Performers")
+                    st.dataframe(performers["bottom_performers"])
+
+            except Exception as error:
+                st.error(f"Unable to fetch performers from backend: {error}")
+
+        st.divider()
+
+        # 4. Correlation Insights
+        st.subheader("Correlation Insights")
+
+        try:
+            result = get_dataset_correlation_insights(
+                st.session_state.dataset_id
+            )
+
+            correlation_insights = result["correlation_insights"]
+
+            if correlation_insights:
+                st.dataframe(
+                    pd.DataFrame(correlation_insights),
+                    width="stretch"
+                )
+            else:
+                st.info("Not enough numerical data for correlation analysis.")
+
+        except Exception as error:
+            st.error(
+                f"Unable to fetch correlation insights from backend: {error}"
+            )
+
+        st.divider()
+
+        # 5. Automated Business Insights
+        st.subheader("Automated Business Insights")
+
+        business_insights = generate_business_insights(df)
+
+        if business_insights:
+            for insight in business_insights:
+                st.info(insight)
+        else:
+            st.info("No automated insights could be generated.")
 
 # ---------------- AI ASSISTANT ----------------
 
