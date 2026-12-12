@@ -3,6 +3,8 @@ import pandas as pd
 import plotly.express as px
 from backend.api_service import upload_dataset, get_dataset_analysis, get_dataset_performers, get_dataset_profitability, get_dataset_insights,get_dataset_correlation_insights, get_dataset_column_quality, get_dataset_data_quality, validate_dataset_column, clean_missing_values, clean_duplicate_records, convert_dataset_column_type, get_cleaned_dataset
 from analytics.data_analysis import get_dataset_overview, get_column_information, get_numeric_columns, get_categorical_columns, get_category_counts, get_grouped_metrics, get_correlation_matrix, detect_outliers, get_statistical_summary, get_business_performance_summary, get_top_bottom_performers, get_profitability_analysis, get_correlation_insights, generate_business_insights
+from analytics.predictive_analytics import forecast_sales
+from analytics.advanced_analytics import detect_anomalies
 from analytics.data_cleaning import get_missing_value_report,handle_missing_values, get_duplicate_report, remove_duplicates, convert_column_type, get_cleaning_summary, get_data_quality_report, get_column_quality_report, validate_column
 # ---------------- PAGE CONFIGURATION ----------------
 
@@ -759,17 +761,12 @@ elif page == "Data Quality":
 
 elif page == "Advanced Analytics":
 
-    st.title("Advanced Business Analytics")
-
-    if st.session_state.dataset is None:
-        st.warning("Please upload a dataset first.")
-
-    else:
-        df = st.session_state.get(
-            "cleaned_dataset",
-            st.session_state.dataset
+        st.title("Advanced Business Analytics")
+        df=(
+            st.session_state.cleaned_dataset
+            if st.session_state.get("cleaned_dataset") is not None
+            else st.session_state.dataset
         )
-
         # 1. Business Performance Summary
         st.subheader("Business Performance Summary")
 
@@ -859,35 +856,271 @@ elif page == "Advanced Analytics":
         st.subheader("Automated Business Insights")
 
         try:
-            result = get_dataset_insights(
-                st.session_state.dataset_id
-            )
-
-            business_insights = result["business_insights"]
+            business_insights = generate_business_insights(df)
 
             if business_insights:
-                for insight in business_insights:
-                    st.info(insight)
+
+                for index, insight in enumerate(business_insights, start=1):
+                    st.success(f"Insight {index}: {insight}")
+
             else:
-                st.info("No automated insights could be generated.")
+                st.info(
+                    "No business insights could be generated. "
+                    "Check whether your dataset contains the required columns."
+                )
 
         except Exception as error:
-            st.error(
-                f"Unable to fetch business insights from backend: {error}"
+            st.error(f"Unable to generate business insights: {error}")
+
+        # 6. Machine Learning Anomaly Detection
+
+        st.divider()
+        st.subheader("Machine Learning Anomaly Detection")
+
+        st.write(
+            "Identify unusual records using the Isolation Forest "
+            "machine learning algorithm."
+        )
+
+        contamination = st.slider(
+            "Expected anomaly proportion",
+            min_value=0.01,
+            max_value=0.20,
+            value=0.05,
+            step=0.01
+        )
+
+        if st.button("Run Anomaly Detection"):
+            try:
+                with st.spinner("Detecting unusual patterns..."):
+
+                    anomaly_results = detect_anomalies(
+                        df,
+                        contamination=contamination
+                    )
+
+                    st.session_state.anomaly_results = anomaly_results
+                    st.session_state.anomaly_dataset_id = (
+                        st.session_state.dataset_id
+                    )
+
+                st.success("Anomaly detection completed!")
+
+            except Exception as error:
+                st.error(f"Anomaly detection failed: {error}")
+
+        anomaly_results = st.session_state.get("anomaly_results")
+
+        if (
+            anomaly_results is not None
+            and st.session_state.get("anomaly_dataset_id")
+            == st.session_state.dataset_id
+        ):
+
+            anomaly_counts = anomaly_results["Anomaly"].value_counts()
+
+            normal_count = int(anomaly_counts.get("Normal", 0))
+            anomaly_count = int(anomaly_counts.get("Anomaly", 0))
+
+            col1, col2, col3 = st.columns(3)
+
+            col1.metric("Total Records", len(anomaly_results))
+            col2.metric("Normal Records", normal_count)
+            col3.metric("Anomalies Detected", anomaly_count)
+
+            st.markdown("#### Detected Anomalies")
+
+            anomalies = anomaly_results[
+                anomaly_results["Anomaly"] == "Anomaly"
+            ].sort_values("Anomaly_Score")
+
+            st.dataframe(
+                anomalies.head(100),
+                use_container_width=True
             )
+
+            if all(
+                column in anomaly_results.columns
+                for column in ["Sales", "Profit"]
+            ):
+
+                st.markdown("#### Anomaly Visualization")
+
+                fig = px.scatter(
+                    anomaly_results,
+                    x="Sales",
+                    y="Profit",
+                    color="Anomaly",
+                    hover_data=["Anomaly_Score"],
+                    title="Sales vs Profit — Anomaly Detection"
+                )
+
+                st.plotly_chart(fig, use_container_width=True)
+            
+        # 7. Predictive Analytics - Sales Forecasting
+
+       
+        # 7. Predictive Analytics - Sales Forecasting
+
+        st.divider()
+        st.subheader("Sales Forecasting")
+
+        st.write(
+            "Predict future business performance using historical data."
+        )
+
+        from analytics.predictive_analytics import (
+            get_date_columns,
+            get_numeric_columns
+        )
+
+        date_columns = get_date_columns(df)
+        numeric_columns = get_numeric_columns(df)
+
+        if not date_columns:
+
+            st.warning(
+                "Sales forecasting is unavailable because your dataset "
+                "does not contain a recognizable date column. "
+                "Please upload a dataset containing transaction dates."
+            )
+
+        elif not numeric_columns:
+
+            st.warning(
+                "No numerical columns are available for forecasting."
+            )
+
+        else:
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+                date_column = st.selectbox(
+                    "Select Date Column",
+                    date_columns,
+                    key="forecast_date_column"
+                )
+
+            with col2:
+                sales_column = st.selectbox(
+                    "Select Metric to Forecast",
+                    numeric_columns,
+                    index=(
+                        numeric_columns.index("Sales")
+                        if "Sales" in numeric_columns else 0
+                    ),
+                    key="forecast_sales_column"
+                )
+
+            forecast_months = st.selectbox(
+                "Forecast Period",
+                [3, 6, 9, 12],
+                index=0,
+                format_func=lambda x: f"Next {x} months",
+                key="forecast_period"
+            )
+
+            if st.button("Generate Sales Forecast"):
+
+                try:
+                    with st.spinner("Training forecasting model..."):
+
+                        forecast_result = forecast_sales(
+                            df,
+                            date_column=date_column,
+                            sales_column=sales_column,
+                            forecast_months=forecast_months
+                        )
+
+                        st.session_state.forecast_result = forecast_result
+                        st.session_state.forecast_dataset_id = (
+                            st.session_state.dataset_id
+                        )
+
+                    st.success("Forecast generated successfully!")
+
+                except Exception as error:
+                    st.error(f"Unable to generate forecast: {error}")
+
+            forecast_result = st.session_state.get("forecast_result")
+
+            if (
+                forecast_result is not None
+                and st.session_state.get("forecast_dataset_id")
+                == st.session_state.dataset_id
+            ):
+
+                historical = forecast_result["historical_data"]
+                forecast = forecast_result["forecast"]
+                metrics = forecast_result["metrics"]
+
+                st.markdown("#### Model Performance")
+
+                col1, col2, col3 = st.columns(3)
+
+                col1.metric(
+                    "MAE",
+                    f"{metrics['MAE']:,.2f}"
+                    if metrics["MAE"] is not None else "N/A"
+                )
+
+                col2.metric(
+                    "RMSE",
+                    f"{metrics['RMSE']:,.2f}"
+                    if metrics["RMSE"] is not None else "N/A"
+                )
+
+                col3.metric(
+                    "R² Score",
+                    f"{metrics['R2']:.3f}"
+                    if metrics["R2"] is not None else "N/A"
+                )
+
+                st.markdown("#### Forecast Results")
+
+                st.dataframe(forecast, use_container_width=True)
+
+                historical_chart = historical.rename(
+                    columns={"Sales": "Amount"}
+                ).copy()
+
+                historical_chart["Type"] = "Historical"
+
+                forecast_chart = forecast.rename(
+                    columns={"Predicted_Sales": "Amount"}
+                ).copy()
+
+                forecast_chart["Type"] = "Predicted"
+
+                chart_data = pd.concat(
+                    [
+                        historical_chart[["Date", "Amount", "Type"]],
+                        forecast_chart[["Date", "Amount", "Type"]]
+                    ],
+                    ignore_index=True
+                )
+
+                fig = px.line(
+                    chart_data,
+                    x="Date",
+                    y="Amount",
+                    color="Type",
+                    markers=True,
+                    title=f"{sales_column} Forecast",
+                    template="plotly_white"
+                )
+
+                st.plotly_chart(
+                    fig,
+                    use_container_width=True
+                )
+
+
 
 # ---------------- AI ASSISTANT ----------------
 
-elif page == "AI Assistant":
-
-    st.title("🤖 AI Data Assistant")
-
-    st.info(
-        "AI integration will be added in a later milestone. "
-        "You'll be able to ask questions about your uploaded datasets."
-    )
-
-
+# elif page == "AI Assistant":
 # ---------------- ANALYSIS HISTORY ----------------
 
 elif page == "Analysis History":
