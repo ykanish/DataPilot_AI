@@ -78,3 +78,61 @@ def get_dataset_correlation_insights(dataset_id):
     response.raise_for_status()
 
     return response.json()
+
+def get_dataset_data_quality(dataset_id):
+    url = f"{API_BASE_URL}/datasets/{dataset_id}/data-quality"
+    response = requests.get(url, timeout=60)
+    response.raise_for_status()
+    return response.json()
+
+def get_dataset_column_quality(dataset_id):
+    url = f"{API_BASE_URL}/datasets/{dataset_id}/column-quality"
+    response = requests.get(url, timeout=60)
+    response.raise_for_status()
+    return response.json()
+
+def validate_dataset_column(dataset_id, column):
+    url = f"{API_BASE_URL}/datasets/{dataset_id}/validate-column"
+    response = requests.get(
+        url,
+        params={"column": column},
+        timeout=60
+    )
+    response.raise_for_status()
+    return response.json()
+
+def clean_missing_values(dataset_id, strategy="mean"):
+    response = requests.post(
+        f"{API_BASE_URL}/datasets/{dataset_id}/clean/missing-values",
+        params={"strategy": strategy}
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def clean_duplicate_records(dataset_id, keep="first"):
+    response = requests.post(
+        f"{API_BASE_URL}/datasets/{dataset_id}/clean/duplicates",
+        params={"keep": keep}
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def convert_dataset_column_type(dataset_id, column, data_type):
+    response = requests.post(
+        f"{API_BASE_URL}/datasets/{dataset_id}/clean/convert-type",
+        params={
+            "column": column,
+            "data_type": data_type
+        }
+    )
+    response.raise_for_status()
+    return response.json()
+
+def get_cleaned_dataset(dataset_id):
+    response = requests.get(
+        f"{API_BASE_URL}/datasets/{dataset_id}/cleaned"
+    )
+    response.raise_for_status()
+    return response.json()

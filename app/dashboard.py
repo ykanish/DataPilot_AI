@@ -1,7 +1,7 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-from backend.api_service import upload_dataset, get_dataset_analysis, get_dataset_performers, get_dataset_profitability, get_dataset_insights,get_dataset_correlation_insights
+from backend.api_service import upload_dataset, get_dataset_analysis, get_dataset_performers, get_dataset_profitability, get_dataset_insights,get_dataset_correlation_insights, get_dataset_column_quality, get_dataset_data_quality, validate_dataset_column, clean_missing_values, clean_duplicate_records, convert_dataset_column_type, get_cleaned_dataset
 from analytics.data_analysis import get_dataset_overview, get_column_information, get_numeric_columns, get_categorical_columns, get_category_counts, get_grouped_metrics, get_correlation_matrix, detect_outliers, get_statistical_summary, get_business_performance_summary, get_top_bottom_performers, get_profitability_analysis, get_correlation_insights, generate_business_insights
 from analytics.data_cleaning import get_missing_value_report,handle_missing_values, get_duplicate_report, remove_duplicates, convert_column_type, get_cleaning_summary, get_data_quality_report, get_column_quality_report, validate_column
 # ---------------- PAGE CONFIGURATION ----------------
@@ -524,152 +524,170 @@ elif page == "Dataset Analysis":
 
 # ---------------- DATA CLEANING ----------------
 
+
+# ---------------- DATA CLEANING ----------------
+
 elif page == "Data Cleaning":
 
     st.title("🧹 Data Cleaning")
     st.write("Identify and clean issues in your uploaded dataset.")
 
     original_df = st.session_state.dataset
+    dataset_id = st.session_state.dataset_id
 
     if original_df is None:
         st.warning("Please upload a dataset first.")
 
+    elif dataset_id is None:
+        st.warning("Dataset ID not found. Please upload your dataset again.")
+
     else:
-        if st.session_state.cleaned_dataset is None:
-            st.session_state.cleaned_dataset = original_df.copy()
+        try:
+            # Fetch the latest cleaned dataset from FastAPI
+            cleaned_response = get_cleaned_dataset(dataset_id)
 
-        cleaned_df = st.session_state.cleaned_dataset
+            cleaned_df = pd.DataFrame(
+                cleaned_response["data"],
+                columns=cleaned_response["columns"]
+            )
 
-        st.subheader("1. Missing Value Analysis")
+            st.session_state.cleaned_dataset = cleaned_df
 
-        missing_report = get_missing_value_report(cleaned_df)
-        st.dataframe(missing_report, width="stretch")
+            # 1. Missing Value Analysis
+            st.subheader("1. Missing Value Analysis")
 
-        strategy = st.selectbox(
-            "Select Missing Value Strategy",
-            ["mean", "median", "mode", "drop", "constant"],
-            key="missing_strategy"
-        )
+            missing_report = get_missing_value_report(cleaned_df)
+            st.dataframe(missing_report, width="stretch")
 
-        if st.button("Handle Missing Values"):
-            try:
-                st.session_state.cleaned_dataset = handle_missing_values(
-                    cleaned_df,
-                    strategy
-                )
-                st.success("Missing values handled successfully!")
+            strategy = st.selectbox(
+                "Select Missing Value Strategy",
+                ["mean", "median", "mode", "drop", "constant"],
+                key="missing_strategy"
+            )
+
+            if st.button("Handle Missing Values"):
+                with st.spinner("Handling missing values..."):
+                    result = clean_missing_values(
+                        dataset_id,
+                        strategy=strategy
+                    )
+
+                st.success(result["message"])
                 st.rerun()
-            except ValueError as error:
-                st.error(str(error))
 
-        st.divider()
+            st.divider()
 
-        st.subheader("2. Duplicate Detection")
+            # 2. Duplicate Detection
+            st.subheader("2. Duplicate Detection")
 
-        duplicate_report = get_duplicate_report(cleaned_df)
+            duplicate_report = get_duplicate_report(cleaned_df)
 
-        col1, col2 = st.columns(2)
+            col1, col2 = st.columns(2)
 
-        col1.metric(
-            "Duplicate Rows",
-            duplicate_report["duplicate_rows"]
-        )
+            col1.metric(
+                "Duplicate Rows",
+                duplicate_report["duplicate_rows"]
+            )
 
-        col2.metric(
-            "Duplicate Percentage",
-            f"{duplicate_report['duplicate_percentage']}%"
-        )
+            col2.metric(
+                "Duplicate Percentage",
+                f"{duplicate_report['duplicate_percentage']}%"
+            )
 
-        if st.button("Remove Duplicate Rows"):
-            st.session_state.cleaned_dataset = remove_duplicates(
+            keep_strategy = st.selectbox(
+                "Select Duplicate Handling Strategy",
+                ["first", "last", "none"],
+                key="duplicate_strategy"
+            )
+
+            if st.button("Remove Duplicate Rows"):
+                with st.spinner("Removing duplicate records..."):
+                    result = clean_duplicate_records(
+                        dataset_id,
+                        keep=keep_strategy
+                    )
+
+                st.success(result["message"])
+                st.rerun()
+
+            st.divider()
+
+            # 3. Data Type Conversion
+            st.subheader("3. Data Type Conversion")
+
+            selected_column = st.selectbox(
+                "Select Column",
+                cleaned_df.columns.tolist(),
+                key="conversion_column"
+            )
+
+            selected_type = st.selectbox(
+                "Select New Data Type",
+                ["integer", "float", "string", "datetime", "boolean"],
+                key="conversion_type"
+            )
+
+            if st.button("Convert Data Type"):
+                with st.spinner("Converting column data type..."):
+                    result = convert_dataset_column_type(
+                        dataset_id,
+                        selected_column,
+                        selected_type
+                    )
+
+                st.success(result["message"])
+                st.rerun()
+
+            st.divider()
+
+            # 4. Cleaning Summary
+            st.subheader("4. Cleaning Summary")
+
+            summary = get_cleaning_summary(
+                original_df,
                 cleaned_df
             )
-            st.success("Duplicate rows removed!")
-            st.rerun()
 
-        st.divider()
+            col1, col2, col3 = st.columns(3)
 
-        st.subheader("3. Data Type Conversion")
+            col1.metric("Original Rows", summary["original_rows"])
+            col2.metric("Cleaned Rows", summary["cleaned_rows"])
+            col3.metric("Rows Removed", summary["rows_removed"])
 
-        selected_column = st.selectbox(
-            "Select Column",
-            cleaned_df.columns.tolist(),
-            key="conversion_column"
-        )
+            col4, col5 = st.columns(2)
 
-        selected_type = st.selectbox(
-            "Select New Data Type",
-            ["integer", "float", "string", "datetime", "boolean"],
-            key="conversion_type"
-        )
+            col4.metric(
+                "Missing Values Removed",
+                summary["missing_values_removed"]
+            )
 
-        if st.button("Convert Data Type"):
-            try:
-                st.session_state.cleaned_dataset = convert_column_type(
-                    cleaned_df,
-                    selected_column,
-                    selected_type
-                )
-                st.success("Data type converted successfully!")
-                st.rerun()
-            except (ValueError, TypeError) as error:
-                st.error(str(error))
+            col5.metric(
+                "Remaining Duplicates",
+                summary["cleaned_duplicates"]
+            )
 
-        st.divider()
+            st.divider()
 
-        st.subheader("4. Cleaning Summary")
+            # 5. Cleaned Dataset Preview
+            st.subheader("5. Cleaned Dataset Preview")
 
-        summary = get_cleaning_summary(
-            original_df,
-            cleaned_df
-        )
+            st.dataframe(
+                cleaned_df.head(10),
+                width="stretch"
+            )
 
-        col1, col2, col3 = st.columns(3)
+            csv_data = cleaned_df.to_csv(index=False).encode("utf-8")
 
-        col1.metric(
-            "Original Rows",
-            summary["original_rows"]
-        )
+            st.download_button(
+                "Download Cleaned Dataset",
+                data=csv_data,
+                file_name="cleaned_dataset.csv",
+                mime="text/csv"
+            )
 
-        col2.metric(
-            "Cleaned Rows",
-            summary["cleaned_rows"]
-        )
+        except Exception as error:
+            st.error(f"Data cleaning operation failed: {error}")
 
-        col3.metric(
-            "Rows Removed",
-            summary["rows_removed"]
-        )
-
-        col4, col5 = st.columns(2)
-
-        col4.metric(
-            "Missing Values Removed",
-            summary["missing_values_removed"]
-        )
-
-        col5.metric(
-            "Remaining Duplicates",
-            summary["cleaned_duplicates"]
-        )
-
-        st.divider()
-
-        st.subheader("5. Cleaned Dataset Preview")
-
-        st.dataframe(
-            cleaned_df.head(10),
-            width="stretch"
-        )
-
-        csv_data = cleaned_df.to_csv(index=False).encode("utf-8")
-
-        st.download_button(
-            "Download Cleaned Dataset",
-            data=csv_data,
-            file_name="cleaned_dataset.csv",
-            mime="text/csv"
-        )
 
 elif page == "Data Quality":
 
@@ -678,40 +696,66 @@ elif page == "Data Quality":
     if st.session_state.dataset is None:
         st.warning("Please upload a dataset first.")
 
+    elif st.session_state.dataset_id is None:
+        st.warning("Dataset ID not found. Please upload your dataset again.")
+
     else:
-        df = st.session_state.get(
-            "cleaned_dataset",
-            st.session_state.dataset
-        )
+        df = st.session_state.dataset
 
-        # Overall Quality Report
-        quality = get_data_quality_report(df)
+        try:
+            # Overall Quality Report from FastAPI
+            quality_response = get_dataset_data_quality(
+                st.session_state.dataset_id
+            )
 
-        st.subheader("Overall Quality Score")
+            quality = quality_response["data_quality"]
 
-        col1, col2, col3 = st.columns(3)
+            st.subheader("Overall Quality Score")
 
-        col1.metric("Quality Score", f"{quality['quality_score']}%")
-        col2.metric("Missing Values", quality["missing_values"])
-        col3.metric("Duplicate Rows", quality["duplicate_rows"])
+            col1, col2, col3 = st.columns(3)
 
-        # Column Quality Report
-        st.subheader("Column Quality Report")
+            col1.metric("Quality Score", f"{quality['quality_score']}%")
+            col2.metric("Missing Values", quality["missing_values"])
+            col3.metric("Duplicate Rows", quality["duplicate_rows"])
 
-        column_report = get_column_quality_report(df)
-        st.dataframe(column_report, use_container_width=True)
+            st.divider()
 
-        # Column Validation
-        st.subheader("Column Validation")
+            # Column Quality Report from FastAPI
+            st.subheader("Column Quality Report")
 
-        selected_column = st.selectbox(
-            "Select a column",
-            df.columns
-        )
+            column_response = get_dataset_column_quality(
+                st.session_state.dataset_id
+            )
 
-        validation = validate_column(df, selected_column)
+            column_report = pd.DataFrame(
+                column_response["column_quality"]
+            )
 
-        st.json(validation)
+            st.dataframe(column_report, width="stretch")
+
+            st.divider()
+
+            # Column Validation from FastAPI
+            st.subheader("Column Validation")
+
+            selected_column = st.selectbox(
+                "Select a column",
+                df.columns,
+                key="quality_validation_column"
+            )
+
+            validation_response = validate_dataset_column(
+                st.session_state.dataset_id,
+                selected_column
+            )
+
+            validation = validation_response["validation"]
+
+            st.json(validation)
+
+        except Exception as error:
+            st.error(f"Unable to fetch data quality from backend: {error}")
+
 
 elif page == "Advanced Analytics":
 
@@ -814,13 +858,23 @@ elif page == "Advanced Analytics":
         # 5. Automated Business Insights
         st.subheader("Automated Business Insights")
 
-        business_insights = generate_business_insights(df)
+        try:
+            result = get_dataset_insights(
+                st.session_state.dataset_id
+            )
 
-        if business_insights:
-            for insight in business_insights:
-                st.info(insight)
-        else:
-            st.info("No automated insights could be generated.")
+            business_insights = result["business_insights"]
+
+            if business_insights:
+                for insight in business_insights:
+                    st.info(insight)
+            else:
+                st.info("No automated insights could be generated.")
+
+        except Exception as error:
+            st.error(
+                f"Unable to fetch business insights from backend: {error}"
+            )
 
 # ---------------- AI ASSISTANT ----------------
 
