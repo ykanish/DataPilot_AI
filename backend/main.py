@@ -1,5 +1,6 @@
 
 from fastapi import FastAPI, UploadFile, File, HTTPException
+from backend.routes.ai_routes import router as ai_router
 
 from analytics.data_analysis import (
     get_dataset_overview,
@@ -32,6 +33,8 @@ app = FastAPI(
     description="Backend API for DataPilot AI - Data Analytics Platform",
     version="1.0.0"
 )
+
+app.include_router(ai_router)
 
 
 # ---------------- JSON CONVERSION ----------------
@@ -78,8 +81,9 @@ def convert_numpy_types(obj):
 
 # ---------------- DATASET STORAGE ----------------
 
-DATASETS = {}
-CLEANED_DATASETS = {}
+# DATASETS = {}
+# CLEANED_DATASETS = {}
+from backend.dataset_store import DATASETS, CLEANED_DATASETS
 
 
 @app.get("/")

@@ -136,3 +136,21 @@ def get_cleaned_dataset(dataset_id):
     )
     response.raise_for_status()
     return response.json()
+
+def ask_ai(question, dataset_id=None):
+    url = f"{API_BASE_URL}/ai/ask"
+
+    payload = {
+        "question": question,
+        "dataset_id": dataset_id
+    }
+
+    response = requests.post(
+        url,
+        json=payload,
+        timeout=120
+    )
+
+    response.raise_for_status()
+
+    return response.json()
