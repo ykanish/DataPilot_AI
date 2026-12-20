@@ -1,7 +1,7 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-from backend.api_service import upload_dataset, get_dataset_analysis, get_dataset_performers, get_dataset_profitability, get_dataset_insights,get_dataset_correlation_insights, get_dataset_column_quality, get_dataset_data_quality, validate_dataset_column, clean_missing_values, clean_duplicate_records, convert_dataset_column_type, get_cleaned_dataset
+from backend.api_service import upload_dataset, get_dataset_analysis, get_dataset_performers, get_dataset_profitability, get_dataset_insights,get_dataset_correlation_insights, get_dataset_column_quality, get_dataset_data_quality, validate_dataset_column, clean_missing_values, clean_duplicate_records, convert_dataset_column_type, get_cleaned_dataset, ask_ai
 from analytics.data_analysis import get_dataset_overview, get_column_information, get_numeric_columns, get_categorical_columns, get_category_counts, get_grouped_metrics, get_correlation_matrix, detect_outliers, get_statistical_summary, get_business_performance_summary, get_top_bottom_performers, get_profitability_analysis, get_correlation_insights, generate_business_insights
 from analytics.predictive_analytics import forecast_sales
 from analytics.advanced_analytics import detect_anomalies
@@ -15,6 +15,8 @@ st.set_page_config(
 )
 
 # ---------------- SESSION STATE ----------------
+if "ai_messages" not in st.session_state:
+    st.session_state.ai_messages = []
 
 if "dataset" not in st.session_state:
     st.session_state.dataset = None
@@ -1118,9 +1120,118 @@ elif page == "Advanced Analytics":
 
 
 
+
 # ---------------- AI ASSISTANT ----------------
 
-# elif page == "AI Assistant":
+elif page == "AI Assistant":
+
+    st.title("🤖 DataPilot AI Assistant")
+    st.markdown(
+        "Ask questions about your dataset and get insights "
+        "powered by Amazon Nova Lite."
+    )
+
+    dataset_id = st.session_state.dataset_id
+
+    if not dataset_id:
+        st.info("Please upload a dataset first to start using AI Assistant.")
+
+    else:
+        df = st.session_state.cleaned_dataset
+
+        if df is None:
+            df = st.session_state.dataset
+
+        # Dataset information
+        st.markdown("### 📊 Connected Dataset")
+
+        col1, col2, col3 = st.columns(3)
+
+        with col1:
+            st.metric("Total Rows", f"{len(df):,}")
+
+        with col2:
+            st.metric("Total Columns", len(df.columns))
+
+        with col3:
+            st.metric("Dataset ID", dataset_id[:8] + "...")
+
+        st.divider()
+
+        # Chat controls
+        col1, col2 = st.columns([5, 1])
+
+        with col1:
+            st.markdown("### 💬 Chat with your data")
+
+        with col2:
+            if st.button("Clear Chat"):
+                st.session_state.ai_messages = []
+                st.rerun()
+
+        # Display chat history
+        for message in st.session_state.ai_messages:
+
+            with st.chat_message(message["role"]):
+
+                st.markdown(message["content"])
+
+                if message["role"] == "assistant" and message.get("model"):
+                    st.caption(f"Source: {message['model']}")
+
+        # Chat input
+        question = st.chat_input(
+            "Ask something about your dataset..."
+        )
+
+        if question:
+
+            # Display user question
+            st.session_state.ai_messages.append({
+                "role": "user",
+                "content": question
+            })
+
+            with st.chat_message("user"):
+                st.markdown(question)
+
+            # Generate AI response
+            with st.chat_message("assistant"):
+
+                with st.spinner("DataPilot AI is thinking..."):
+
+                    try:
+                        result = ask_ai(
+                            question=question,
+                            dataset_id=dataset_id
+                        )
+
+                        answer = result.get(
+                            "answer",
+                            "I couldn't generate an answer."
+                        )
+
+                        model = result.get("model", "AI Assistant")
+
+                        st.markdown(answer)
+                        st.caption(f"Source: {model}")
+
+                        st.session_state.ai_messages.append({
+                            "role": "assistant",
+                            "content": answer,
+                            "model": model
+                        })
+
+                    except requests.exceptions.RequestException as error:
+
+                        st.error(
+                            f"Unable to connect to AI service: {error}"
+                        )
+
+                    except Exception as error:
+
+                        st.error(f"Something went wrong: {error}")
+
 # ---------------- ANALYSIS HISTORY ----------------
 
 elif page == "Analysis History":
